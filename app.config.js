@@ -52,9 +52,9 @@ export default {
     ],
     extra: {
       eas: {
-        projectId: "ff51d071-2264-4774-a7d8-fa620abf8f3a",
+        projectId: "44959043-e79b-414b-946c-2ce4c053f2d8"
       },
     },
-    owner: "salvador-tt",
+    owner: "rcomissario",
   },
 };

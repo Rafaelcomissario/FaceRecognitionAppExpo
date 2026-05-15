@@ -44,9 +44,9 @@ export default function App() {
     setProcessing(true);
     try {
       const result = await submitFaceVerification(VERIFICATION_API_URL, uri);
-      Alert.alert(result ? 'Verification OK' : 'Verification Failed');
+      Alert.alert(result ? 'Verificação OK' : 'Verificação Falhou');
     } catch (err) {
-      Alert.alert('Error', err.message);
+      Alert.alert('Erro', err.message);
     } finally {
       setProcessing(false);
     }
