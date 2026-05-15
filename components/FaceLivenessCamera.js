@@ -1,11 +1,18 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+} from 'react';
+
 import {
   View,
   Text,
+  StyleSheet,
   TouchableOpacity,
   Image,
-  StyleSheet,
   ActivityIndicator,
+  Dimensions,
 } from 'react-native';
 
 import {
@@ -19,19 +26,33 @@ import { useFaceDetector } from 'react-native-vision-camera-face-detector';
 
 import { useSharedValue } from 'react-native-worklets-core';
 
+import Animated, {
+  useSharedValue as useAnimatedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  interpolate,
+  Easing,
+} from 'react-native-reanimated';
+
+import LottieView from 'lottie-react-native';
+
 import {
   LivenessDetector,
   LIVENESS_STATES,
 } from '../utils/livenessDetector';
 
-const DEFAULT_SIZE = 280;
+const { width } = Dimensions.get('window');
+
+const DEFAULT_SIZE = width * 0.88;
 
 const FACE_DETECTOR_OPTIONS = {
   performanceMode: 'accurate',
   classificationMode: 'all',
   landmarkMode: 'all',
   trackingEnabled: true,
-  minFaceSize: 0.2,
+  minFaceSize: 0.15,
 };
 
 export default function FaceLivenessCamera({
@@ -39,27 +60,31 @@ export default function FaceLivenessCamera({
   size = DEFAULT_SIZE,
   style,
 }) {
-  const { hasPermission, requestPermission } = useCameraPermission();
+  const { hasPermission, requestPermission } =
+    useCameraPermission();
 
   const device = useCameraDevice('front');
 
   const camera = useRef(null);
 
-  const detectorRef = useRef(new LivenessDetector());
-
-  const [livenessState, setLivenessState] = useState(
-    LIVENESS_STATES.CENTER
+  const detectorRef = useRef(
+    new LivenessDetector()
   );
 
-  const [instruction, setInstruction] = useState(
-    'Inicializando câmera...'
-  );
+  const [instruction, setInstruction] =
+    useState('Posicione seu rosto');
 
-  const [isVerified, setIsVerified] = useState(false);
+  const [capturedUri, setCapturedUri] =
+    useState(null);
 
-  const [capturedUri, setCapturedUri] = useState(null);
+  const [isCapturing, setIsCapturing] =
+    useState(false);
 
-  const [isCapturing, setIsCapturing] = useState(false);
+  const [isVerified, setIsVerified] =
+    useState(false);
+
+  const [livenessState, setLivenessState] =
+    useState(LIVENESS_STATES.CENTER);
 
   const processingRef = useRef(false);
 
@@ -67,100 +92,251 @@ export default function FaceLivenessCamera({
 
   const processingDone = useSharedValue(false);
 
-  useEffect(() => {
-    processingRef.current = isVerified || !!capturedUri;
-  }, [isVerified, capturedUri]);
+  /**
+   * ANIMAÇÕES
+   */
+  const glow = useAnimatedValue(0);
 
-  const { detectFaces } = useFaceDetector(
-    FACE_DETECTOR_OPTIONS
-  );
+  const arrowMove = useAnimatedValue(0);
+
+  const blinkAnim = useAnimatedValue(0);
 
   /**
-   * VALIDAÇÃO DE ILUMINAÇÃO
+   * GLOW EFFECT
    */
-  const validateLighting = (face) => {
-    if (!face) return false;
+  useEffect(() => {
+    glow.value = withRepeat(
+      withSequence(
+        withTiming(1, {
+          duration: 1200,
+        }),
+        withTiming(0, {
+          duration: 1200,
+        })
+      ),
+      -1,
+      true
+    );
+  }, []);
 
-    return face.faceWidth > 120;
-  };
+  /**
+   * ARROW MOVEMENT
+   */
+  useEffect(() => {
+    arrowMove.value = withRepeat(
+      withSequence(
+        withTiming(1, {
+          duration: 800,
+          easing: Easing.linear,
+        }),
+        withTiming(0, {
+          duration: 800,
+          easing: Easing.linear,
+        })
+      ),
+      -1,
+      true
+    );
+  }, []);
+
+  /**
+   * BLINK
+   */
+  useEffect(() => {
+    blinkAnim.value = withRepeat(
+      withSequence(
+        withTiming(1, {
+          duration: 250,
+        }),
+        withTiming(0, {
+          duration: 250,
+        }),
+        withTiming(1, {
+          duration: 250,
+        }),
+        withTiming(0, {
+          duration: 1800,
+        })
+      ),
+      -1
+    );
+  }, []);
+
+  /**
+   * ANIMATED STYLES
+   */
+  const glowStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      glow.value,
+      [0, 1],
+      [0.4, 1]
+    );
+
+    const scale = interpolate(
+      glow.value,
+      [0, 1],
+      [1, 1.08]
+    );
+
+    return {
+      opacity,
+      transform: [{ scale }],
+    };
+  });
+
+  const leftArrowStyle =
+    useAnimatedStyle(() => {
+      return {
+        transform: [
+          {
+            translateX: interpolate(
+              arrowMove.value,
+              [0, 1],
+              [0, -20]
+            ),
+          },
+        ],
+      };
+    });
+
+  const rightArrowStyle =
+    useAnimatedStyle(() => {
+      return {
+        transform: [
+          {
+            translateX: interpolate(
+              arrowMove.value,
+              [0, 1],
+              [0, 20]
+            ),
+          },
+        ],
+      };
+    });
+
+  const blinkStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        {
+          scaleY: interpolate(
+            blinkAnim.value,
+            [0, 1],
+            [1, 0.1]
+          ),
+        },
+      ],
+    };
+  });
+
+  /**
+   * DETECTOR
+   */
+  const { detectFaces } =
+    useFaceDetector(
+      FACE_DETECTOR_OPTIONS
+    );
 
   /**
    * FRAME PROCESSOR
    */
-  const frameProcessor = useFrameProcessor(
-    (frame) => {
-      'worklet';
+  const frameProcessor =
+    useFrameProcessor(
+      (frame) => {
+        'worklet';
 
-      if (processingDone.value) return;
+        if (processingDone.value)
+          return;
 
-      const faces = detectFaces(frame);
+        const faces = detectFaces(frame);
 
-      /**
-       * APENAS UMA FACE
-       */
-      if (faces.length === 1) {
+        /**
+         * MÚLTIPLAS FACES
+         */
+        if (faces.length > 1) {
+          facePayload.value = {
+            multipleFaces: true,
+          };
+
+          return;
+        }
+
+        /**
+         * SEM FACE
+         */
+        if (faces.length === 0) {
+          facePayload.value = null;
+          return;
+        }
+
         const f = faces[0];
 
         facePayload.value = {
-          faceCount: faces.length,
+          multipleFaces: false,
 
           boundsX: f.bounds.x,
           boundsY: f.bounds.y,
 
           leftEye:
-            f.leftEyeOpenProbability ?? -1,
+            f.leftEyeOpenProbability ??
+            -1,
 
           rightEye:
-            f.rightEyeOpenProbability ?? -1,
+            f.rightEyeOpenProbability ??
+            -1,
 
-          yawAngle: f.yawAngle ?? 0,
+          yawAngle:
+            f.yawAngle ?? 0,
 
-          faceWidth: f.bounds.width,
-          faceHeight: f.bounds.height,
+          faceWidth:
+            f.bounds.width,
         };
-      } else {
-        facePayload.value = {
-          faceCount: faces.length,
-        };
-      }
-    },
-    [detectFaces, facePayload, processingDone]
-  );
+      },
+      [
+        detectFaces,
+        facePayload,
+        processingDone,
+      ]
+    );
 
   /**
-   * PROCESSAMENTO DE LIVENESS
+   * PROCESSAMENTO
    */
   useEffect(() => {
     const interval = setInterval(() => {
-      if (processingRef.current) return;
+      if (processingRef.current)
+        return;
 
-      const payload = facePayload.value;
+      const payload =
+        facePayload.value;
 
       /**
        * SEM FACE
        */
       if (!payload) {
-        const result =
-          detectorRef.current.processFace(null);
-
-        if (result.state)
-          setLivenessState(result.state);
-
-        if (result.instructions)
-          setInstruction(result.instructions);
+        setInstruction(
+          'Posicione seu rosto no frame'
+        );
 
         return;
       }
 
       /**
-       * VALIDAÇÃO DE LUZ
+       * MULTIPLE FACES
        */
-      if (
-        payload.faceCount === 1 &&
-        !validateLighting(payload)
-      ) {
+      if (payload.multipleFaces) {
         setInstruction(
-          'Ambiente muito escuro ou rosto distante'
+          'Apenas uma pessoa deve aparecer'
+        );
+
+        return;
+      }
+
+      /**
+       * ILUMINAÇÃO
+       */
+      if (payload.faceWidth < 120) {
+        setInstruction(
+          'Ambiente escuro ou rosto distante'
         );
 
         return;
@@ -170,36 +346,46 @@ export default function FaceLivenessCamera({
        * PROCESSAMENTO
        */
       const result =
-        detectorRef.current.processFace(payload);
+        detectorRef.current.processFace(
+          payload
+        );
 
       if (result.state)
-        setLivenessState(result.state);
+        setLivenessState(
+          result.state
+        );
 
       if (result.instructions)
-        setInstruction(result.instructions);
+        setInstruction(
+          result.instructions
+        );
 
       /**
-       * VERIFICADO
+       * VERIFIED
        */
       if (result.verified) {
-        setIsVerified(true);
-
         processingDone.value = true;
+
+        setIsVerified(true);
 
         setTimeout(() => {
           takePhoto();
-        }, 1000);
+        }, 1200);
       }
     }, 100);
 
-    return () => clearInterval(interval);
-  }, [facePayload, processingDone]);
+    return () =>
+      clearInterval(interval);
+  }, []);
 
   /**
    * CAPTURA
    */
   const takePhoto = useCallback(async () => {
-    if (!camera.current || isCapturing)
+    if (
+      !camera.current ||
+      isCapturing
+    )
       return;
 
     setIsCapturing(true);
@@ -207,47 +393,120 @@ export default function FaceLivenessCamera({
     try {
       const photo =
         await camera.current.takePhoto({
-          qualityPrioritization: 'quality',
+          qualityPrioritization:
+            'quality',
         });
 
       const uri = `file://${photo.path}`;
 
       setCapturedUri(uri);
-    } catch (err) {
-      console.warn(
-        'Falha na captura da foto:',
-        err
-      );
+    } catch (e) {
+      console.warn(e);
     } finally {
       setIsCapturing(false);
     }
   }, [isCapturing]);
 
   /**
-   * REINICIAR
+   * RETAKE
    */
   const retake = useCallback(() => {
     setCapturedUri(null);
+
+    setIsVerified(false);
+
+    detectorRef.current.reset();
 
     processingDone.value = false;
 
     facePayload.value = null;
 
-    detectorRef.current.reset();
-
-    setIsVerified(false);
+    setInstruction(
+      'Posicione seu rosto'
+    );
 
     setLivenessState(
       LIVENESS_STATES.CENTER
     );
-
-    setInstruction(
-      'Posicione seu rosto no frame'
-    );
-  }, [facePayload, processingDone]);
+  }, []);
 
   /**
-   * SEM PERMISSÃO
+   * ÍCONES MODERNOS
+   */
+  const renderAnimation = () => {
+    switch (livenessState) {
+      case LIVENESS_STATES.TURN_LEFT:
+        return (
+          <Animated.View
+            style={[
+              styles.iconContainer,
+              leftArrowStyle,
+            ]}
+          >
+            <Text style={styles.bigEmoji}>
+              👈
+            </Text>
+          </Animated.View>
+        );
+
+      case LIVENESS_STATES.TURN_RIGHT:
+        return (
+          <Animated.View
+            style={[
+              styles.iconContainer,
+              rightArrowStyle,
+            ]}
+          >
+            <Text style={styles.bigEmoji}>
+              👉
+            </Text>
+          </Animated.View>
+        );
+
+      case LIVENESS_STATES.BLINK:
+        return (
+          <Animated.View
+            style={[
+              styles.iconContainer,
+              blinkStyle,
+            ]}
+          >
+            <Text style={styles.bigEmoji}>
+              👁️
+            </Text>
+          </Animated.View>
+        );
+
+      case LIVENESS_STATES.VERIFIED:
+        return (
+          <LottieView
+            source={require('../assets/success.json')}
+            autoPlay
+            loop={false}
+            style={{
+              width: 140,
+              height: 140,
+            }}
+          />
+        );
+
+      default:
+        return (
+          <LottieView
+            source={require('../assets/face-scan.json')}
+            autoPlay
+            loop
+            style={{
+              width: 150,
+              height: 150,
+            }}
+          />
+        );
+    }
+  };
+
+  /**
+   * PERMISSÃO
    */
   if (!hasPermission) {
     return (
@@ -258,11 +517,10 @@ export default function FaceLivenessCamera({
             width: size,
             height: size,
           },
-          style,
         ]}
       >
         <Text style={styles.text}>
-          Camera permission is required
+          Permissão da câmera necessária
         </Text>
 
         <TouchableOpacity
@@ -274,7 +532,7 @@ export default function FaceLivenessCamera({
               styles.permissionButtonText
             }
           >
-            Grant Permission
+            Conceder Permissão
           </Text>
         </TouchableOpacity>
       </View>
@@ -282,7 +540,7 @@ export default function FaceLivenessCamera({
   }
 
   /**
-   * SEM CÂMERA
+   * SEM CAMERA
    */
   if (!device) {
     return (
@@ -293,18 +551,17 @@ export default function FaceLivenessCamera({
             width: size,
             height: size,
           },
-          style,
         ]}
       >
         <Text style={styles.text}>
-          Nenhuma câmera frontal disponível
+          Nenhuma câmera disponível
         </Text>
       </View>
     );
   }
 
   /**
-   * PREVIEW DA FOTO
+   * PREVIEW
    */
   if (capturedUri) {
     return (
@@ -324,7 +581,11 @@ export default function FaceLivenessCamera({
           />
 
           {isCapturing && (
-            <View style={styles.loadingOverlay}>
+            <View
+              style={
+                styles.loadingOverlay
+              }
+            >
               <ActivityIndicator
                 size="large"
                 color="#fff"
@@ -333,22 +594,30 @@ export default function FaceLivenessCamera({
           )}
         </View>
 
-        <View style={styles.previewActions}>
+        <View
+          style={styles.previewActions}
+        >
           <TouchableOpacity
             style={styles.retryButton}
             onPress={retake}
           >
             <Text
-              style={styles.retryButtonText}
+              style={
+                styles.retryButtonText
+              }
             >
               Tentar novamente
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.confirmButton}
+            style={
+              styles.confirmButton
+            }
             onPress={() =>
-              onCapture?.(capturedUri)
+              onCapture?.(
+                capturedUri
+              )
             }
           >
             <Text
@@ -365,13 +634,14 @@ export default function FaceLivenessCamera({
   }
 
   /**
-   * CÂMERA
+   * CAMERA
    */
   return (
     <View style={[{ width: size }, style]}>
-      <View
+      <Animated.View
         style={[
           styles.cameraBox,
+          glowStyle,
           {
             width: size,
             height: size,
@@ -380,12 +650,18 @@ export default function FaceLivenessCamera({
       >
         <Camera
           ref={camera}
-          style={StyleSheet.absoluteFill}
+          style={
+            StyleSheet.absoluteFill
+          }
           device={device}
           isActive={true}
-          frameProcessor={frameProcessor}
+          frameProcessor={
+            frameProcessor
+          }
           photo={true}
         />
+
+        <View style={styles.darkOverlay} />
 
         <View
           style={styles.faceGuide}
@@ -393,133 +669,106 @@ export default function FaceLivenessCamera({
         />
 
         <View
-          style={styles.statusOverlay}
-          pointerEvents="none"
+          style={styles.centerAnimation}
         >
-          {isVerified ? (
-            <View
-              style={styles.verifiedBadge}
-            >
-              <Text
-                style={styles.verifiedText}
-              >
-                ✓
-              </Text>
-            </View>
-          ) : (
-            <View
+          {renderAnimation()}
+        </View>
+
+        <View
+          style={styles.statusOverlay}
+        >
+          <View
+            style={
+              styles.instructionBubble
+            }
+          >
+            <Text
               style={
-                styles.instructionBubble
+                styles.instructionText
               }
             >
-              <Text
-                style={
-                  styles.instructionText
-                }
-              >
-                {instruction}
-              </Text>
-            </View>
-          )}
+              {instruction}
+            </Text>
+          </View>
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   cameraBox: {
-    borderRadius: 12,
+    borderRadius: 28,
     overflow: 'hidden',
     backgroundColor: '#000',
+    borderWidth: 2,
+    borderColor:
+      'rgba(59,130,246,0.5)',
   },
 
-  camera: {
+  darkOverlay: {
     ...StyleSheet.absoluteFillObject,
+    backgroundColor:
+      'rgba(0,0,0,0.18)',
   },
 
   faceGuide: {
     position: 'absolute',
-    width: '65%',
-    height: '80%',
+    width: '68%',
+    height: '82%',
     borderRadius: 999,
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor:
-      'rgba(255,255,255,0.3)',
-    top: '10%',
-    left: '17.5%',
+      'rgba(255,255,255,0.5)',
+    top: '9%',
+    left: '16%',
+  },
+
+  centerAnimation: {
+    position: 'absolute',
+    top: '34%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  iconContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  bigEmoji: {
+    fontSize: 70,
   },
 
   statusOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'flex-end',
+    position: 'absolute',
+    bottom: 25,
+    left: 0,
+    right: 0,
     alignItems: 'center',
-    paddingBottom: 8,
   },
 
   instructionBubble: {
     backgroundColor:
-      'rgba(0,0,0,0.55)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+      'rgba(0,0,0,0.75)',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 24,
+    maxWidth: '86%',
   },
 
   instructionText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 15,
     textAlign: 'center',
-  },
-
-  verifiedBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#22c55e',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'absolute',
-    top: 8,
-    right: 8,
-  },
-
-  verifiedText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
 
   capturedImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 12,
-  },
-
-  centerContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#1e1e1e',
-    borderRadius: 12,
-  },
-
-  text: {
-    color: '#fff',
-    fontSize: 14,
-    textAlign: 'center',
-    paddingHorizontal: 16,
-  },
-
-  permissionButton: {
-    marginTop: 12,
-    backgroundColor: '#3b82f6',
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-
-  permissionButtonText: {
-    color: '#fff',
-    fontWeight: '600',
   },
 
   loadingOverlay: {
@@ -527,42 +776,65 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor:
-      'rgba(0,0,0,0.3)',
-    borderRadius: 12,
+      'rgba(0,0,0,0.4)',
   },
 
   previewActions: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 16,
+    marginTop: 18,
     gap: 12,
   },
 
   retryButton: {
     flex: 1,
     backgroundColor: '#6b7280',
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingVertical: 15,
+    borderRadius: 16,
     alignItems: 'center',
   },
 
   retryButtonText: {
     color: '#fff',
-    fontWeight: '600',
-    fontSize: 16,
+    fontWeight: '700',
+    fontSize: 15,
   },
 
   confirmButton: {
     flex: 1,
     backgroundColor: '#22c55e',
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingVertical: 15,
+    borderRadius: 16,
     alignItems: 'center',
   },
 
   confirmButtonText: {
     color: '#fff',
-    fontWeight: '600',
-    fontSize: 16,
+    fontWeight: '700',
+    fontSize: 15,
+  },
+
+  centerContainer: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#111827',
+    borderRadius: 20,
+  },
+
+  text: {
+    color: '#fff',
+    fontSize: 14,
+  },
+
+  permissionButton: {
+    marginTop: 16,
+    backgroundColor: '#2563eb',
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+
+  permissionButtonText: {
+    color: '#fff',
+    fontWeight: '700',
   },
 });
