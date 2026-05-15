@@ -1,35 +1,21 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { Button, View, Alert, StyleSheet } from 'react-native';
-import { Camera } from 'expo-camera';
+import React, { useCallback, useState } from 'react';
+import { View, Alert, StyleSheet } from 'react-native';
+import FaceLivenessCamera from './components/FaceLivenessCamera';
 
 export const VERIFICATION_API_URL = 'https://api.seudominio.com/verify-facial';
 
-/**e
- * @typedef {'center' | 'left' | 'right' | 'up' | 'down'} PoseKey
- */
-
-/**
- * @typedef {Record<PoseKey, string>} CapturesByPose
- */
 function fileUri(path) {
   const normalized = path.replace(/\\/g, '/');
-  if (normalized.startsWith('file://')) {
-    return normalized;
-  }
+  if (normalized.startsWith('file://')) return normalized;
   return `file://${normalized}`;
 }
 
-async function submitFaceVerification(endpoint, captures) {
+async function submitFaceVerification(endpoint, photoUri) {
   const form = new FormData();
-  Object.entries(captures).forEach(([pose, filePath]) => {
-    form.append(
-      pose,
-      {
-        uri: fileUri(filePath),
-        type: 'image/jpeg',
-        name: `${pose}.jpg`,
-      }
-    );
+  form.append('face', {
+    uri: fileUri(photoUri),
+    type: 'image/jpeg',
+    name: 'face.jpg',
   });
 
   const response = await fetch(endpoint, {
@@ -52,58 +38,35 @@ async function submitFaceVerification(endpoint, captures) {
 }
 
 export default function App() {
-  const cameraRef = useRef(null);
-  const [permission, setPermission] = useState(null);
-  const [captures, setCaptures] = useState({});
+  const [processing, setProcessing] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      const { status } = await Camera.requestCameraPermissionsAsync();
-      setPermission(status === 'granted');
-    })();
+  const handleCapture = useCallback(async (uri) => {
+    setProcessing(true);
+    try {
+      const result = await submitFaceVerification(VERIFICATION_API_URL, uri);
+      Alert.alert(result ? 'Verification OK' : 'Verification Failed');
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    } finally {
+      setProcessing(false);
+    }
   }, []);
 
-  const takePhoto = async (pose) => {
-    if (cameraRef.current) {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.7 });
-      setCaptures((prev) => ({ ...prev, [pose]: photo.uri }));
-      Alert.alert(`Foto capturada: ${pose}`);
-    }
-  };
-
-  const verify = async () => {
-    if (Object.keys(captures).length === 5) {
-      try {
-        const result = await submitFaceVerification(VERIFICATION_API_URL, captures);
-        Alert.alert(result ? 'Verificação OK' : 'Falhou');
-      } catch (err) {
-        Alert.alert('Erro', err.message);
-      }
-    } else {
-      Alert.alert('Capture todas as poses primeiro!');
-    }
-  };
-
-  if (!permission) {
-    return <View style={styles.container}><Button title="Permitir câmera" onPress={() => {}} /></View>;
-  }
-
   return (
-    <View style={{ flex: 1 }}>
-      <Camera style={{ flex: 1 }} ref={cameraRef} />
-      <View style={styles.buttons}>
-        <Button title="Center" onPress={() => takePhoto('center')} />
-        <Button title="Left" onPress={() => takePhoto('left')} />
-        <Button title="Right" onPress={() => takePhoto('right')} />
-        <Button title="Up" onPress={() => takePhoto('up')} />
-        <Button title="Down" onPress={() => takePhoto('down')} />
-      </View>
-      <Button title="Verify" onPress={verify} />
+    <View style={styles.container}>
+      <FaceLivenessCamera
+        size={300}
+        onCapture={handleCapture}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  buttons: { flexDirection: 'row', justifyContent: 'space-around' },
+  container: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+  },
 });
