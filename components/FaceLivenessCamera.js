@@ -480,16 +480,12 @@ export default function FaceLivenessCamera({
       case LIVENESS_STATES.VERIFIED:
         return (
           <LottieView
-            source={require('../assets/success.json')}
+            source={{ uri: 'https://assets10.lottiefiles.com/packages/lf20_jbrw3hcz.json' }}
             autoPlay
             loop={false}
-            style={{
-              width: 140,
-              height: 140,
-            }}
+            style={{ width: 140, height: 140 }}
           />
         );
-
       default:
         return (
           <LottieView

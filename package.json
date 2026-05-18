@@ -19,9 +19,10 @@
     "lottie-react-native": "^7.3.8",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "react-native-reanimated": "^4.3.1",
+    "react-native-reanimated": "~4.1.1",
     "react-native-vision-camera": "^4.7.3",
     "react-native-vision-camera-face-detector": "^1.10.2",
+    "react-native-worklets": "0.5.1",
     "react-native-worklets-core": "^1.6.3"
   },
   "private": true,
